@@ -418,9 +418,15 @@ function Dukkan(kok, ben) {
     dosya.onchange = async () => {
       const f = dosya.files && dosya.files[0]; if (!f) return;
       $("#fBtn", el).disabled = true; cubuk.hidden = false; cubuk.firstElementChild.style.width = "3%";
-      durum.className = "ince"; durum.textContent = FisOku.hazirMi() ? t("fisOkunuyor", { p: 0 }) : t("ocrHazirlaniyor");
+      durum.className = "ince"; durum.textContent = FisOkuYZ.acikMi() ? t("yzOkuyor") : FisOku.hazirMi() ? t("fisOkunuyor", { p: 0 }) : t("ocrHazirlaniyor");
       try {
-        const r = await FisOku.oku(f, x => { cubuk.firstElementChild.style.width = Math.max(3, Math.round(x * 100)) + "%"; durum.textContent = t("fisOkunuyor", { p: Math.round(x * 100) }); });
+        const bedava = () => FisOku.oku(f, x => { cubuk.firstElementChild.style.width = Math.max(3, Math.round(x * 100)) + "%"; durum.textContent = t("fisOkunuyor", { p: Math.round(x * 100) }); });
+        // Tablette yapay zekâ anahtarı varsa önce onunla oku; hata olursa bedava okumaya dön
+        let r;
+        if (FisOkuYZ.acikMi()) {
+          cubuk.firstElementChild.style.width = "50%";
+          try { r = await FisOkuYZ.oku(f); } catch (e) { console.warn("YZ okuma olmadı:", e); durum.textContent = t("yzOlmadi"); r = await bedava(); }
+        } else r = await bedava();
         const img = $("#fImg", el); img.src = r.onizleme; img.hidden = false; $("#fSag", el).style.gridColumn = "";
         $("#fHam pre", el).textContent = r.metin; $("#fHam", el).hidden = false;
         const doldur = (id, v) => { if (v) { const i = $(id, el); i.value = v; i.classList.add("kontrol"); } };
@@ -435,7 +441,7 @@ function Dukkan(kok, ben) {
         $$("button", ad).forEach(b => b.onclick = () => { $("#sAdres", el).value = b.textContent; $$("button", ad).forEach(x => x.setAttribute("aria-pressed", x === b)); });
         durum.className = r.adres && !r.kaliteUyari ? "uyari" : "hata";
         durum.textContent = (r.kaliteUyari ? t(r.kaliteUyari === "bulanik" ? "fisBulanik" : "fisKaranlik") + " " : "")
-          + (r.adres ? t("fisOkundu") + (r.no ? ` · #${r.no}` : "") : t("fisAdresYok"));
+          + (r.adres ? t("fisOkundu") + (r.no ? ` · #${r.no}` : "") : t("fisAdresYok")) + (r.kaynak === "yz" ? " · " + t("yzEtiket") : "");
         if (!r.adres) $("#sAdres", el).focus();
       } catch (err) { durum.className = "hata"; durum.textContent = err.message || t("fisOkunamadi"); }
       cubuk.hidden = true; $("#fBtn", el).disabled = false; $("#fBtn", el).textContent = "📷 " + t("tekrarCek"); dosya.value = "";
@@ -535,8 +541,14 @@ function Dukkan(kok, ben) {
       <label class="alan"><span>${t("ayarMax")}</span><input id="aMax" type="number" min="1" max="8" value="${AYAR.maxSiparis}"></label>
       <label class="alan"><span>${t("ayarMaliyet")}</span><input id="aMaliyet" type="number" min="0" max="30" value="${AYAR.soforMaliyetDk}"><span class="ince">${t("ayarMaliyetAciklama")}</span></label>
       <label class="alan"><span>${t("ayarHedef")}</span><input id="aHedef" type="number" min="15" max="120" value="${AYAR.hedefDk}"><span class="ince">${t("ayarHedefAciklama")}</span></label>
+      <div class="etiket" style="margin-top:8px">${t("yzBaslik")}</div>
+      <p class="ince" style="margin:0">${t("yzAciklama")}</p>
+      <label class="alan"><span>${t("yzAnahtar")}</span><input id="aYzAnahtar" type="password" autocomplete="off" placeholder="${FisOkuYZ.anahtarVarMi() ? "••••••••  (" + esc(t("yzKayitli")) + ")" : "sk-ant-…"}"></label>
+      <label class="alan"><span>${t("yzModel")}</span><select id="aYzModel">${YZ.modeller.map(m => `<option value="${m.id}" ${m.id === FisOkuYZ.model() ? "selected" : ""}>${esc(m.ad)}</option>`).join("")}</select><span class="ince">${t("yzModelAciklama")}</span></label>
+      ${FisOkuYZ.anahtarVarMi() ? `<button class="btn kucuk tehlike" type="button" id="aYzSil">${t("yzKapat")}</button>` : ""}
       <div class="hata" id="aMesaj" role="alert"></div>
       <button class="btn ana genis" type="submit">${t("kaydet")}</button></form>`);
+    const ys = $("#aYzSil", p.el); if (ys) ys.onclick = () => { FisOkuYZ.ayarla(""); p.kapat(); bildir(t("yzKapandi")); };
     const el = p.el;
     $("#aForm", el).onsubmit = async e => {
       e.preventDefault(); const b = $("[type=submit]", el); b.disabled = true;
@@ -545,6 +557,9 @@ function Dukkan(kok, ben) {
         if (adres !== bilgi.adres) { const k = await adresBul(adres); yeniBilgi.lat = k.lat; yeniBilgi.lng = k.lng; }
         const sinir = (v, a, b_) => Math.min(b_, Math.max(a, Math.round(+v || 0)));
         await Sistem.guncelle("bilgi", yeniBilgi);
+        // Yapay zekâ anahtarı sadece bu cihazda saklanır (veritabanına yazılmaz)
+        const yzA = $("#aYzAnahtar", el).value.trim();
+        FisOkuYZ.ayarla(yzA ? yzA : undefined, $("#aYzModel", el).value);
         await Sistem.yaz("ayarlar", { maxSiparis: sinir($("#aMax", el).value, 1, 8), soforMaliyetDk: sinir($("#aMaliyet", el).value, 0, 30), hedefDk: sinir($("#aHedef", el).value, 15, 120) });
         p.kapat(); bildir(t("kaydedildi"));
       } catch (err) { $("#aMesaj", el).textContent = err.code ? hataMetni(err) : err.message; b.disabled = false; }

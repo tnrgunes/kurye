@@ -396,7 +396,11 @@ const FisOku = (() => {
     // Telefon: fişin başındaki dükkan numarasını alma → sipariş numarası satırından sonrasına bak
     const basI = satirlar.findIndex(l => /bestel|order|bon\b/i.test(l));
     const altMetin = satirlar.slice(Math.max(0, basI + 1)).join("\n");
-    const tel = altMetin.match(/(\+32|0032|\b32|\b0)\s?4\d{2}[\s./-]?\d{2}[\s./-]?\d{2}[\s./-]?\d{2}\b/) || altMetin.match(/(\+32|\b0)\s?\d{1,2}[\s./-]?\d{2,3}[\s./-]?\d{2}[\s./-]?\d{2}\b/);
+    // Fişin başındaki (dükkanın kendi) numarasını asla alma: ilk satırlarda geçen numaralar hariç
+    const basRakam = satirlar.slice(0, 4).join(" ").replace(/\D/g, "");
+    const telBul = re => [...altMetin.matchAll(re)].map(m => m[0]).find(x => { const r = x.replace(/\D/g, ""); return r.length >= 9 && !basRakam.includes(r.slice(-8)); });
+    const telM = telBul(/(\+32|0032|\b32|\b0)\s?4\d{2}[\s./-]?\d{2}[\s./-]?\d{2}[\s./-]?\d{2}\b/g) || (basI >= 0 ? telBul(/(\+32|\b0)\s?\d{1,2}[\s./-]?\d{2,3}[\s./-]?\d{2}[\s./-]?\d{2}\b/g) : null);
+    const tel = telM ? [telM] : null;
     // Müşteri adı: adres bloğundan sonraki 1-3 satırda, rakamsız 2-4 kelimelik isim (zildeki adı bulmak için)
     let musteri = null;
     if (adaylar.length) {
