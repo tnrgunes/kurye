@@ -1,0 +1,62 @@
+{
+  "rules": {
+    "kullanicilar": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || (root.child('kullanicilar/' + auth.uid).child('rol').val() === 'dukkan' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === data.child('restoran').val()))",
+        ".write": "auth != null && ( (root.child('kullanicilar/' + auth.uid).child('rol').val() === 'dukkan' && $uid !== auth.uid && (!data.exists() || data.child('restoran').val() === root.child('kullanicilar/' + auth.uid).child('restoran').val()) && (!newData.exists() || newData.child('restoran').val() === root.child('kullanicilar/' + auth.uid).child('restoran').val())) || ($uid === auth.uid && !data.exists() && newData.child('rol').val() === 'dukkan' && !root.child('restoranlar/' + newData.child('restoran').val() + '/bilgi').exists() && newData.parent().parent().child('restoranlar/' + newData.child('restoran').val() + '/bilgi/olusturan').val() === auth.uid) )",
+        ".validate": "newData.hasChildren(['restoran', 'rol']) && newData.child('restoran').isString() && (newData.child('rol').val() === 'dukkan' || newData.child('rol').val() === 'sofor')"
+      }
+    },
+    "restoranlar": {
+      "$rid": {
+        ".read": "auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'dukkan' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid",
+        ".write": "auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'dukkan' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid",
+        "bilgi": {
+          ".read": "(auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'dukkan' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid) || (auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'sofor' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid && root.child('restoranlar/' + $rid + '/soforler/' + auth.uid + '/aktif').val() === true)",
+          ".write": "auth != null && !data.exists() && newData.child('olusturan').val() === auth.uid && newData.parent().parent().parent().child('kullanicilar/' + auth.uid + '/restoran').val() === $rid && newData.parent().parent().parent().child('kullanicilar/' + auth.uid + '/rol').val() === 'dukkan'",
+          ".validate": "newData.hasChildren(['ad', 'lat', 'lng'])"
+        },
+        "ayarlar": {
+          ".read": "(auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'dukkan' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid) || (auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'sofor' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid && root.child('restoranlar/' + $rid + '/soforler/' + auth.uid + '/aktif').val() === true)"
+        },
+        "dukkanlar": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && !root.child('restoranlar/' + $rid + '/bilgi').exists() && newData.parent().parent().child('bilgi/olusturan').val() === auth.uid"
+          }
+        },
+        "soforler": {
+          "$uid": {
+            ".read": "auth != null && auth.uid === $uid && (auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'sofor' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid && root.child('restoranlar/' + $rid + '/soforler/' + auth.uid + '/aktif').val() === true)"
+          }
+        },
+        "durum": {
+          "$uid": {
+            ".read": "auth.uid === $uid && (auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'sofor' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid && root.child('restoranlar/' + $rid + '/soforler/' + auth.uid + '/aktif').val() === true)",
+            ".write": "auth.uid === $uid && (auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'sofor' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid && root.child('restoranlar/' + $rid + '/soforler/' + auth.uid + '/aktif').val() === true)"
+          }
+        },
+        "siparisler": {
+          ".read": "(auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'sofor' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid && root.child('restoranlar/' + $rid + '/soforler/' + auth.uid + '/aktif').val() === true) && query.orderByChild === 'sofor' && query.equalTo === auth.uid",
+          ".indexOn": [
+            "sofor",
+            "durum"
+          ],
+          "$sid": {
+            "durum": {
+              ".write": "((auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'sofor' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid && root.child('restoranlar/' + $rid + '/soforler/' + auth.uid + '/aktif').val() === true) && root.child('restoranlar/' + $rid + '/siparisler/' + $sid + '/sofor').val() === auth.uid) && (newData.val() === 'teslim' || newData.val() === 'atandi')"
+            },
+            "teslimTs": {
+              ".write": "(auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'sofor' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid && root.child('restoranlar/' + $rid + '/soforler/' + auth.uid + '/aktif').val() === true) && root.child('restoranlar/' + $rid + '/siparisler/' + $sid + '/sofor').val() === auth.uid"
+            },
+            "teslimKonum": {
+              ".write": "(auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'sofor' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid && root.child('restoranlar/' + $rid + '/soforler/' + auth.uid + '/aktif').val() === true) && root.child('restoranlar/' + $rid + '/siparisler/' + $sid + '/sofor').val() === auth.uid"
+            },
+            "teslimUzaklik": {
+              ".write": "(auth != null && root.child('kullanicilar/' + auth.uid).child('rol').val() === 'sofor' && root.child('kullanicilar/' + auth.uid).child('restoran').val() === $rid && root.child('restoranlar/' + $rid + '/soforler/' + auth.uid + '/aktif').val() === true) && root.child('restoranlar/' + $rid + '/siparisler/' + $sid + '/sofor').val() === auth.uid"
+            }
+          }
+        }
+      }
+    }
+  }
+}
