@@ -121,8 +121,12 @@ const Sistem = (() => {
     addEventListener("storage", e => { if (e.key === ANAHTAR) disaridan(); });
     const gecikme = () => new Promise(r => setTimeout(r, 120));
     const hesapAnahtar = e => eposta(e).replace(/[.#$\[\]\/]/g, "_");
-    const oturumAl = () => { try { return sessionStorage.getItem("kurye-demo-oturum"); } catch (e) { return null; } };
-    const oturumYaz = uid => { try { uid ? sessionStorage.setItem("kurye-demo-oturum", uid) : sessionStorage.removeItem("kurye-demo-oturum"); } catch (e) {} };
+    // Test ekranı (test.html) her pencereye ?oturum=e-posta verir: o pencere o hesapla açılır.
+    // Oturum o zaman bellekte tutulur (yan yana iki pencere aynı tarayıcıda farklı hesaplarla çalışabilsin).
+    const urlOturum = new URLSearchParams(location.search).get("oturum");
+    let bellekOturum = null;
+    const oturumAl = () => { if (urlOturum) return bellekOturum; try { return sessionStorage.getItem("kurye-demo-oturum"); } catch (e) { return null; } };
+    const oturumYaz = uid => { if (urlOturum) { bellekOturum = uid; return; } try { uid ? sessionStorage.setItem("kurye-demo-oturum", uid) : sessionStorage.removeItem("kurye-demo-oturum"); } catch (e) {} };
     function profilBildir() {
       const uid = oturumAl();
       if (!uid) { kullanici = null; return girisCb && girisCb(null); }
@@ -143,7 +147,16 @@ const Sistem = (() => {
     // Demo için koşullu kontrol: kapatılmış şoför giremez (Firebase'de bunu güvenlik kuralları yapar)
     const soforKapali = () => kullanici && kullanici.rol === "sofor" && (al(kok("soforler/" + kullanici.uid)) || {}).aktif !== true;
     api = {
-      girisDinle(cb) { girisCb = cb; setTimeout(profilBildir, 0); },
+      girisDinle(cb) {
+        girisCb = cb;
+        setTimeout(async () => {
+          if (urlOturum && !bellekOturum) { // test ekranı: örnek restoranı kur ve istenen hesapla gir
+            await api.demoKur(); oku();
+            const h = al("_demo/hesaplar/" + hesapAnahtar(urlOturum)); if (h) bellekOturum = h.uid;
+          }
+          profilBildir();
+        }, 0);
+      },
       async girisYap(e, s) {
         await gecikme(); oku();
         const h = al("_demo/hesaplar/" + hesapAnahtar(e));

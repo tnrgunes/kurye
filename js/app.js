@@ -58,7 +58,8 @@ const App = (() => {
       </form>
       ${DEMO ? `<div class="ayrac">${t("demoModu")}</div>
         ${demo.length ? `<div class="ince" style="margin-bottom:6px">${t("demoHesapAciklama")}</div><div class="demo-hesaplar">${demo.map(h => `<button data-demo="${esc(h.eposta)}"><span class="av" style="background:${h.rol === "dukkan" ? "var(--sari)" : "var(--ink2)"}">${h.rol === "dukkan" ? "🏪" : harf(h.ad)}</span><span class="bos"><b>${esc(h.ad || h.eposta)}</b><br><span class="ince">${esc(h.eposta)} · ${t(h.rol === "dukkan" ? "rolDukkan" : "rolSofor")}</span></span></button>`).join("")}</div>`
-        : `<button class="btn genis" id="demoKur">${t("demoKur")}</button>`}` : ""}`;
+        : `<button class="btn genis" id="demoKur">${t("demoKur")}</button>`}
+        <a class="btn genis" href="test.html" style="margin-top:8px">🧪 ${t("testEkrani")}</a>` : ""}`;
     }
     kok.innerHTML = `<div class="giris">${arkaPlan}<div class="giris-kart">
       <div class="marka"><div class="logo">${LOGO}</div><div class="bos"><b>Kurye</b><span class="ince">${t("slogan")}</span></div>${dilDugmesi()}</div>
