@@ -433,8 +433,9 @@ function Dukkan(kok, ben) {
         ad.hidden = (r.adresAdaylari || []).length < 2;
         ad.innerHTML = (r.adresAdaylari || []).map(a => `<button type="button" aria-pressed="${a === r.adres}">${esc(a)}</button>`).join("");
         $$("button", ad).forEach(b => b.onclick = () => { $("#sAdres", el).value = b.textContent; $$("button", ad).forEach(x => x.setAttribute("aria-pressed", x === b)); });
-        durum.className = r.adres ? "uyari" : "hata";
-        durum.textContent = r.adres ? t("fisOkundu") + (r.no ? ` · #${r.no}` : "") : t("fisAdresYok");
+        durum.className = r.adres && !r.kaliteUyari ? "uyari" : "hata";
+        durum.textContent = (r.kaliteUyari ? t(r.kaliteUyari === "bulanik" ? "fisBulanik" : "fisKaranlik") + " " : "")
+          + (r.adres ? t("fisOkundu") + (r.no ? ` · #${r.no}` : "") : t("fisAdresYok"));
         if (!r.adres) $("#sAdres", el).focus();
       } catch (err) { durum.className = "hata"; durum.textContent = err.message || t("fisOkunamadi"); }
       cubuk.hidden = true; $("#fBtn", el).disabled = false; $("#fBtn", el).textContent = "📷 " + t("tekrarCek"); dosya.value = "";

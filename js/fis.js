@@ -13,16 +13,20 @@ const TESSERACT = {
 };
 
 // Teslimat bölgesindeki ve çevresindeki belediyeler (yanlış okunan şehir adlarını düzeltmek için)
+// Belediye → posta kodu (şehir okunduysa yanlış okunan posta kodunu düzeltmek için: "7290 Vorselaar" → 2290)
+const POSTA_KODLARI = { Vorselaar: "2290", Pulle: "2243", Pulderbos: "2242", Zandhoven: "2240", Massenhoven: "2240", Viersel: "2240",
+  Grobbendonk: "2280", Bouwel: "2288", Lille: "2275", Poederlee: "2275", Wechelderzande: "2275", Gierle: "2275", Herentals: "2200",
+  Nijlen: "2560", Kessel: "2560", Bevel: "2560", Tielen: "2460", Lichtaart: "2460", Emblem: "2520", Oelegem: "2520", Ranst: "2520", Halle: "2980", Westmeerbeek: "2235" };
 const BOLGE_SEHIRLER = ["Vorselaar", "Pulle", "Grobbendonk", "Bouwel", "Lille", "Pulderbos", "Zandhoven", "Herentals", "Nijlen", "Viersel",
   "Massenhoven", "Wechelderzande", "Poederlee", "Gierle", "Tielen", "Lichtaart", "Kessel", "Bevel", "Emblem", "Oelegem", "Ranst", "Halle", "Westmeerbeek"];
 
 // Ödeme durumunu gösteren kelimeler (biri metinde yoksa ödeme satırı ayrıca okunur)
-const ODEME_VAR = /(betaald|betaal d|contant|cash|kontant|bancontact|online|payconiq|voldaan)/i;
+const ODEME_VAR = /(b[eoa][t7]aa?[l1i]d|betaal d|contant|cash|kontant|bancontact|online|payconiq|voldaan)/i;
 
 // Okuma ayarları: 3 fişte (2 gerçek Bestelmandje fişi, biri nakit + 1 örnek) onlarca ayar denendi;
 // bu ayar 19/19 alanı doğru okudu (ortalama ~1,1 sn). mod "duz" = gölge düzleştirilmiş gri (ince rakamlar korunur),
 // psm 6 = satırları baştan sona oku, pay 0 = kağıdın kenarından kes.
-const FIS_AYAR = { genislik: 1400, esik: 0.2, psm: "6", pay: 0, mod: "duz" };
+const FIS_AYAR = { genislik: 1400, esik: 0.2, psm: "6", pay: 0, mod: "duz", yontemler: ["kolon"] };
 
 const FisOku = (() => {
   let kutuphaneSoz = null, isciSoz = null, ilerlemeCb = null;
@@ -63,8 +67,8 @@ const FisOku = (() => {
     }
     return esik;
   }
-  // Fotoğraftaki fişi bul: kağıt, arka plandan (masa, kumaş) belirgin açık renkli büyük bölgedir
-  function fisiBul(img) {
+  // Yöntem 1 — fişi satır/sütun sayarak bul: kağıt, arka plandan belirgin açık renkli büyük bölgedir
+  function fisiBulKolon(img) {
     const k = 400 / Math.max(img.naturalWidth, img.naturalHeight), w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
     const c = document.createElement("canvas"); c.width = w; c.height = h;
     const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
@@ -83,12 +87,77 @@ const FisOku = (() => {
     return { x: Math.max(0, (x0 - pay) / k), y: Math.max(0, (y0 - pay) / k), w: Math.min(img.naturalWidth, (x1 - x0 + 2 * pay) / k), h: Math.min(img.naturalHeight, (y1 - y0 + 2 * pay) / k) };
   }
 
+  // Yöntem 2 — fişi tek parça olarak bul: en büyük "açık renkli ve düz" bölge (kumaş açık olsa da beneklidir).
+  // Kıvrık ya da eğik fişte kenarı kırpmaz. Sadece kesim kutusu verir; kağıt dışını BOYAMAZ (yazı silinebilir).
+  function fisiBulParca(img) {
+    const k = 360 / Math.max(img.naturalWidth, img.naturalHeight), w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data, n = w * h, g = new Uint8Array(n), hist = new Uint32Array(256);
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) { g[j] = griTon(d, i); hist[g[j]]++; }
+    const esik = otsu(hist, n);
+    // Kağıt = açık renkli VE düz (dokusuz). Işık alan kumaş açık ama beneklidir; gölgedeki kağıt koyu ama düzdür.
+    const ii = new Float64Array((w + 1) * (h + 1)), ii2 = new Float64Array((w + 1) * (h + 1));
+    for (let yy = 0; yy < h; yy++) { let a = 0, a2 = 0; for (let xx = 0; xx < w; xx++) { const v = g[yy * w + xx]; a += v; a2 += v * v; const q = (yy + 1) * (w + 1) + xx + 1; ii[q] = ii[q - w - 1] + a; ii2[q] = ii2[q - w - 1] + a2; } }
+    const sapma = new Float32Array(n), R = 2;
+    for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) {
+      const ya = Math.max(0, yy - R), yb = Math.min(h - 1, yy + R), xa = Math.max(0, xx - R), xb = Math.min(w - 1, xx + R), say = (yb - ya + 1) * (xb - xa + 1);
+      const top = (A => A[(yb + 1) * (w + 1) + xb + 1] - A[ya * (w + 1) + xb + 1] - A[(yb + 1) * (w + 1) + xa] + A[ya * (w + 1) + xa]);
+      const ort = top(ii) / say; sapma[yy * w + xx] = Math.sqrt(Math.max(0, top(ii2) / say - ort * ort));
+    }
+    let acik = new Uint8Array(n); for (let j = 0; j < n; j++) acik[j] = g[j] > esik * 0.85 && sapma[j] < 11 ? 1 : 0;
+    // Kapama (genişlet + daralt): yazıların açtığı delikleri kapatır, kağıdı tek parça yapar
+    const morf = (src, r, genis) => { const out = new Uint8Array(n); for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) { let v = genis ? 0 : 1; for (let dy = -r; dy <= r && v !== (genis ? 1 : 0); dy++) { const y2 = yy + dy; if (y2 < 0 || y2 >= h) continue; for (let dx = -r; dx <= r; dx++) { const x2 = xx + dx; if (x2 < 0 || x2 >= w) continue; if (genis ? src[y2 * w + x2] : !src[y2 * w + x2]) { v = genis ? 1 : 0; break; } } } out[yy * w + xx] = v; } return out; };
+    // Kapama (genişlet + daralt): yazıların kağıtta açtığı delikleri kapatır
+    acik = morf(morf(acik, 3, true), 3, false);
+    // En büyük bağlı parça
+    const etiket = new Int32Array(n).fill(-1); let enIyi = -1, enAlan = 0; const yig = [];
+    for (let j0 = 0; j0 < n; j0++) {
+      if (!acik[j0] || etiket[j0] >= 0) continue;
+      let alan = 0; yig.push(j0); etiket[j0] = j0;
+      while (yig.length) { const j = yig.pop(); alan++; const xx = j % w; for (const q of [xx > 0 ? j - 1 : -1, xx < w - 1 ? j + 1 : -1, j - w, j + w]) if (q >= 0 && q < n && acik[q] && etiket[q] < 0) { etiket[q] = j0; yig.push(q); } }
+      if (alan > enAlan) { enAlan = alan; enIyi = j0; }
+    }
+    if (enIyi < 0 || enAlan < n * 0.06) return null; // kağıt bulunamadı: kesme
+    // Maske = parça + içindeki delikler (kenardan ulaşılamayan her şey)
+    const dis = new Uint8Array(n);
+    for (let xx = 0; xx < w; xx++) for (const j of [xx, (h - 1) * w + xx]) if (etiket[j] !== enIyi && !dis[j]) { dis[j] = 1; yig.push(j); }
+    for (let yy = 0; yy < h; yy++) for (const j of [yy * w, yy * w + w - 1]) if (etiket[j] !== enIyi && !dis[j]) { dis[j] = 1; yig.push(j); }
+    while (yig.length) { const j = yig.pop(), xx = j % w; for (const q of [xx > 0 ? j - 1 : -1, xx < w - 1 ? j + 1 : -1, j - w, j + w]) if (q >= 0 && q < n && !dis[q] && etiket[q] !== enIyi) { dis[q] = 1; yig.push(q); } }
+    let x0 = w, y0 = h, x1 = -1, y1 = -1; let maske = new Uint8Array(n);
+    for (let j = 0; j < n; j++) if (!dis[j]) maske[j] = 1;
+    maske = morf(maske, 4, true); // güvenlik payı: kağıt kenarındaki yazı asla silinmesin
+    for (let j = 0; j < n; j++) if (maske[j]) { const xx = j % w, yy = (j / w) | 0; if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
+    const pay = 2;
+    x0 = Math.max(0, x0 - pay); y0 = Math.max(0, y0 - pay); x1 = Math.min(w - 1, x1 + pay); y1 = Math.min(h - 1, y1 + pay);
+    return { x: x0 / k, y: y0 / k, w: (x1 - x0 + 1) / k, h: (y1 - y0 + 1) / k };
+  }
+
   // Fotoğrafı okumaya hazırla: fişi kes, okunaklı boyuta getir, gölgeyi yerel eşikle temizle (siyah-beyaz)
-  async function hazirla(dosya) {
-    const url = URL.createObjectURL(dosya);
-    try {
-      const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(t("fisOkunamadi"))); i.src = url; });
-      const kes = fisiBul(img) || { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
+  // Fotoğraf kalitesi: fiş bölgesinin parlaklığı, kontrastı ve netliği (Laplace varyansı).
+  // Karanlık ya da bulanık fotoğrafı okumadan önce fark edip "tekrar çek" demek için.
+  function kalite(img) {
+    const kes = fisiBulKolon(img) || { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
+    const k = Math.min(1, 700 / kes.w), w = Math.max(8, Math.round(kes.w * k)), h = Math.max(8, Math.round(kes.h * k));
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, kes.x, kes.y, kes.w, kes.h, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data, g = new Float32Array(w * h), hist = new Uint32Array(256);
+    for (let i = 0, j = 0; i < d.length; i += 4, j++) { g[j] = griTon(d, i); hist[g[j] | 0]++; }
+    const yuzde = p_ => { let say = 0; for (let i = 0; i < 256; i++) { say += hist[i]; if (say >= w * h * p_) return i; } return 255; };
+    let top = 0, top2 = 0, n = 0;
+    for (let yy = 1; yy < h - 1; yy++) for (let xx = 1; xx < w - 1; xx++) { const j = yy * w + xx, l = 4 * g[j] - g[j - 1] - g[j + 1] - g[j - w] - g[j + w]; top += l; top2 += l * l; n++; }
+    const ort = top / n;
+    return { kagit: yuzde(0.9), kontrast: yuzde(0.97) - yuzde(0.03), netlik: Math.round(top2 / n - ort * ort) };
+  }
+  const resimYukle = dosya => new Promise((res, rej) => {
+    const url = URL.createObjectURL(dosya), i = new Image();
+    i.onload = () => { URL.revokeObjectURL(url); res(i); }; i.onerror = () => { URL.revokeObjectURL(url); rej(new Error(t("fisOkunamadi"))); }; i.src = url;
+  });
+  // yontem: "kolon" | "parca" | "tam" (kesmeden, fotoğrafın tamamı)
+  async function hazirla(img, yontem = "kolon") {
+    {
+      const tam = { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
+      const kes = (yontem === "kolon" ? fisiBulKolon(img) : yontem === "parca" ? fisiBulParca(img) : null) || tam;
       // Fişin genişliği ~1100 px olsun: harfler yeterince büyük, okuma hızlı
       const k = Math.min(2, Math.max(0.35, FIS_AYAR.genislik / kes.w));
       const w = Math.round(kes.w * k), h = Math.round(kes.h * k);
@@ -142,13 +211,43 @@ const FisOku = (() => {
       const kucuk = document.createElement("canvas"), kk = 160 / Math.max(kes.w, kes.h); kucuk.width = Math.round(kes.w * kk); kucuk.height = Math.round(kes.h * kk);
       kucuk.getContext("2d").drawImage(img, kes.x, kes.y, kes.w, kes.h, 0, 0, kucuk.width, kucuk.height);
       return { tuval: cikti, onizleme: kucuk.toDataURL("image/jpeg", 0.7), aci: enAci };
-    } finally { URL.revokeObjectURL(url); }
+    }
   }
 
+  // Aynı fotoğrafı gerektiğinde farklı yöntemlerle 3 kez oku; doğrulanan alanları birleştir.
+  // Adres ve ödeme ilk denemede bulunursa hemen biter (çoğu fiş). Zor fişlerde 2. ve 3. deneme devreye girer.
   async function oku(dosya, ilerleme) {
     ilerlemeCb = ilerleme || null;
     const bas = performance.now();
-    const [{ tuval, onizleme }, w] = await Promise.all([hazirla(dosya), isci()]);
+    const [img, w] = await Promise.all([resimYukle(dosya), isci()]);
+    // Bulanık/karanlık fotoğrafı ölç (iyi fotoğraflarda netlik 125-440, okunamayanlarda 17-30 ölçüldü)
+    const kal = kalite(img);
+    const kaliteUyari = kal.netlik < 60 ? "bulanik" : kal.kagit < 110 ? "karanlik" : null;
+    let birlesik = null, onizleme = null, metinler = [], deneme = 0;
+    for (const yontem of FIS_AYAR.yontemler) {
+      deneme++;
+      const h_ = await hazirla(img, yontem);
+      if (!onizleme) onizleme = h_.onizleme;
+      const r = await okuTuval(w, h_.tuval);
+      metinler.push(r.metin);
+      birlesik = birlestir(birlesik, r.sonuc);
+      if (birlesik.adres && birlesik.odeme) break;
+    }
+    ilerlemeCb = null;
+    birlesik.telSupheli = !!birlesik.tel && !telefonGecerli(birlesik.tel);
+    return { metin: metinler.join("\n\n— — —\n\n"), onizleme, deneme, kalite: kal, kaliteUyari, sureMs: Math.round(performance.now() - bas), ...birlesik };
+  }
+  function birlestir(a, b) {
+    if (!a) return { ...b };
+    const c = { ...a };
+    for (const k of ["adres", "tutar", "not", "no", "musteri"]) if (!c[k] && b[k]) c[k] = b[k];
+    if (!c.adres && b.adresAdaylari) c.adresAdaylari = b.adresAdaylari;
+    if (b.tel && (!c.tel || (!telefonGecerli(c.tel) && telefonGecerli(b.tel)))) c.tel = b.tel;
+    // Ödemede nakit kazanır: nakit siparişi "ödendi" sanmak, paranın alınmamasına yol açar
+    if (b.odeme === "nakit" || (!c.odeme && b.odeme)) c.odeme = b.odeme;
+    return c;
+  }
+  async function okuTuval(w, tuval) {
     if (w.__psm !== FIS_AYAR.psm) { await w.setParameters({ tessedit_pageseg_mode: FIS_AYAR.psm }); w.__psm = FIS_AYAR.psm; }
     const { data } = await w.recognize(tuval, {}, { text: true, blocks: true });
     let metin = data.text || "";
@@ -195,7 +294,6 @@ const FisOku = (() => {
         if (noSatir) { const t_ = (await rakamOku(noSatir)).match(/#\s*(\d{4,12})/); if (t_) ek.no = t_[1]; }
       } finally { await w.setParameters({ tessedit_pageseg_mode: FIS_AYAR.psm, tessedit_char_whitelist: "" }); }
     }
-    ilerlemeCb = null;
     const sonuc = ayikla(metin);
     // "NIET BETAALD" dev harflerle basılır: "NIET" okunamasa bile ödeme satırı diğer satırlardan
     // belirgin büyükse nakit say (nakit siparişi "ödendi" sanmak, paranın alınmamasına yol açar)
@@ -205,8 +303,7 @@ const FisOku = (() => {
     if (odemeSatir && orta && (odemeSatir.bbox.y1 - odemeSatir.bbox.y0) >= orta * 1.5) sonuc.odeme = "nakit";
     if (ek.tel) sonuc.tel = ek.tel;
     if (ek.no) sonuc.no = ek.no;
-    sonuc.telSupheli = !!sonuc.tel && !telefonGecerli(sonuc.tel);
-    return { metin, onizleme, sureMs: Math.round(performance.now() - bas), ...sonuc };
+    return { metin, sonuc };
   }
 
   // Belçika numarası mı? Cep: (+32|0)4xx xx xx xx · Sabit: (+32|0) + 8 rakam
@@ -216,7 +313,7 @@ const FisOku = (() => {
   }
 
   // ---------- Metinden bilgi ayıklama ----------
-  const SOKAK_EKI = "straat|str|laan|weg|baan|dreef|plein|lei|markt|hof|dijk|pad|veld|velden|berg|bos|ring|singel|kaai|vest|steeg|park|kouter|akker|heide|gaarde|wijk|hoek|dries|beemd|loop|hei|donk|rij|kant";
+  const SOKAK_EKI = "straat|str|laan|weg|baan|dreef|plein|lei|markt|hof|dijk|pad|veld|velden|berg|bos|ring|singel|kaai|vest|steeg|park|kouter|akker|heide|gaarde|wijk|hoek|dries|beemd|loop|hei|donk|rij|kant|blok|erf|plaats|weide|schans|hoeve";
   const SOKAK = new RegExp(`([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'.\\- ]{1,40}?(?:${SOKAK_EKI}))\\b[ ,.:]*(\\d{1,4}\\s?[A-Za-z]?(?:\\s?(?:bus|b|/)\\s?\\d{1,3})?)\\b`, "i");
   const POSTA = /\b([1-9OIlSB][0-9OoIlSB]{3})\s+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ015'\- ]{1,30})/;
   const ETIKET_ADRES = /(lever|bezorg|aflever|klant|adres|address|delivery)/i;
@@ -271,14 +368,28 @@ const FisOku = (() => {
       let puan = (sehir.bolgede ? 3 : 0) + (satirlar.slice(Math.max(0, i - 4), i + 1).some(x => ETIKET_ADRES.test(x)) ? 2 : 0) + i / 1000;
       // TAMAMI BÜYÜK HARFSE düzgün yaz (SCHOOLSTRAAT → Schoolstraat)
       const sokAd = sok.ad === sok.ad.toUpperCase() ? sok.ad.toLowerCase().replace(/(^|[\s\-])\S/g, c => c.toUpperCase()) : sok.ad;
-      adaylar.push({ adres: `${sokAd} ${sok.no}, ${kod} ${sehir.ad}`, puan, satir: i });
+      const dogruKod = (sehir.bolgede && POSTA_KODLARI[sehir.ad]) || kod;
+      adaylar.push({ adres: `${sokAd} ${sok.no}, ${dogruKod} ${sehir.ad}`, puan, satir: i });
     });
+    if (!adaylar.length) {
+      const li = satirlar.findIndex(l => { const k = l.toLowerCase().replace(/[^a-z]/g, ""); return k.length >= 6 && k.length <= 14 && (mesafe(k.slice(0, 10), "leveradres") <= 3 || mesafe(k.slice(0, 11), "bezorgadres") <= 3); });
+      if (li >= 0 && satirlar[li + 1]) {
+        const m = satirlar[li + 1].match(/^(.*?[A-Za-zÀ-ÿ]{3,}.*?)[\s,.]+(\d{1,4}\s?[A-Za-z]?)\b/);
+        const sehirSatir = satirlar.slice(li + 1, li + 3).join(" ");
+        let sehir = null;
+        for (const kel of sehirSatir.split(/[\s,]+/)) { const sd = sehirDuzelt(kel); if (sd.bolgede) { sehir = sd.ad; break; } }
+        if (m && sehir) {
+          const ad_ = m[1].replace(/[\s,.]+$/, "").split(" ").filter(x => !/^[A-Z]{1,3}$/.test(x)).join(" ");
+          if (ad_.length >= 3) adaylar.push({ adres: `${ad_} ${m[2].replace(/\s+/g, "")}, ${POSTA_KODLARI[sehir]} ${sehir}`, puan: 1, satir: li + 2 });
+        }
+      }
+    }
     adaylar.sort((a, b) => b.puan - a.puan);
 
     // Ödeme
     let odeme = null;
-    if (/\b(contant|cash|kontant|bij levering|aan de deur|niet betaald|onbetaald|nog te betalen)\b/i.test(tum)) odeme = "nakit";
-    else if (/(betaald|online|bancontact|payconiq|ideal|mollie|paypal|visa|mastercard|voldaan|paid)/i.test(tum)) odeme = "odendi";
+    if (/\b(contant|cash|kontant|bij levering|aan de deur|onbetaald|nog te betalen)\b/i.test(tum) || /n[i1l!]e?[t7]\s*b[eoa]?[t7]aa?[l1i]d/i.test(tum)) odeme = "nakit";
+    else if (/(b[eoa][t7]aa?[l1i]d|online|bancontact|payconiq|ideal|mollie|paypal|visa|mastercard|voldaan|paid)/i.test(tum)) odeme = "odendi";
     // Toplam: "Totaal" (yanlış okunsa da: Tota, Totaa…); bulunamazsa fişteki en büyük tutar
     let tut = tum.match(/(tota\w*|total|te betalen|bedrag)[^\d\n]{0,40}(\d{1,3}[.,]\d{2})/i);
     if (!tut) { const hepsi = [...tum.matchAll(/€\s?(\d{1,3}[.,]\d{2})/g)].map(m => m[1]); if (hepsi.length) tut = [0, 0, hepsi.sort((a, b) => parseFloat(b.replace(",", ".")) - parseFloat(a.replace(",", ".")))[0]]; }
@@ -296,7 +407,8 @@ const FisOku = (() => {
     const noM = tum.match(/(bestelling|bestelnummer|bestelnr|order|bon)\s*(nr|nummer)?\.?\s*[:]?\s*(#?)\s*(\d{3,12})/i);
     // Bestelmandje numaranın önüne hep "#" koyar; okuma "#"i "4" sanarsa (#2529… → 42529…) baştaki 4'ü at
     let siparisNo = noM ? noM[4] : null;
-    if (noM && !noM[3] && /^4\d{8,}$/.test(siparisNo)) siparisNo = siparisNo.slice(1);
+    // Bestelmandje numaraları 8-9 hanelidir: "#" okunmadıysa ve 10 hane çıktıysa baştaki rakam aslında "#"tir
+    if (noM && !noM[3] && siparisNo.length === 10) siparisNo = siparisNo.slice(1);
     // Teslimat notu: sadece toplamdan SONRAKİ "Opmerking". Üstteki opmerking'ler ürün notudur
     // ("Opmerking: Zonder artisjok" → mutfak için, şoför için değil).
     let not = null;
@@ -315,5 +427,5 @@ const FisOku = (() => {
     };
   }
 
-  return { oku, ayikla, isit, telefonGecerli, hazirMi: () => !!isciSoz, _hazirla: hazirla }; // _hazirla: sadece test/teşhis için
+  return { oku, ayikla, isit, telefonGecerli, hazirMi: () => !!isciSoz, _hazirla: async (dosya, yontem) => hazirla(await resimYukle(dosya), yontem), _kalite: async dosya => kalite(await resimYukle(dosya)) }; // _hazirla: sadece test/teşhis için
 })();
